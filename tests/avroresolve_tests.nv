@@ -10,6 +10,7 @@ use avrofp
 use avroresolve
 use avroschema
 use avrovalue
+use avrobinary
 
 @test
 fn test_resolution_happens_once_before_a_byte_is_decoded() [io]

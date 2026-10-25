@@ -683,7 +683,7 @@ pub fn append(w: AvroWriter, v: AvroValue) -> Result<AvroAppended, AvroFault> []
 // The bytes of one `long`.
 fn long_of(n: Int) -> Bytes
     var b = bytes.zeros(avrobinary.long_bytes(n))
-    avrobinary.put_long(n, b, 0)
+    avrobinary.put_long(n, var b, 0)
     b
 
 // One block of records: count, size, compressed records, sync marker.
