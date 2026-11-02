@@ -1,0 +1,114 @@
+// tests/hostile_tests.nv — lengths, counts and nesting the bytes cannot back.
+
+use std.test
+use std.str
+use std.bytes
+use avrobinary
+use avrofile
+use avrocodec
+use avroerror
+use avroresolve
+use avroschema
+use avrovalue
+
+fn hex(h: Str) -> Bytes
+    bytes.from_hex(h) ?? bytes.zeros(0)
+
+fn schema(text: Str) -> AvroSchema
+    match avroschema.parse(text)
+        Ok(s)  => s
+        Err(_) => avroschema.primitive(AvroNull)
+
+// The ten bytes of the zigzag varint for the largest Int, 9223372036854775807.
+fn max_long() -> Str
+    "feffffffffffffffff01"
+
+// The ten bytes of the zigzag varint for the smallest Int.
+fn min_long() -> Str
+    "ffffffffffffffffff01"
+
+fn refused(r: Result<AvroValue, AvroFault>) -> Bool
+    match r
+        Ok(_)  => false
+        Err(_) => true
+
+@test
+fn test_a_bytes_length_of_int_max_is_refused_when_no_limit_is_set() [io]
+    let r = avrobinary.decode(hex(max_long() + "00"), 0, avroschema.primitive(AvroBytes), avrobinary.no_limits())
+    test.assert(refused(r))
+
+@test
+fn test_a_string_length_of_int_max_is_refused_under_the_default_limits() [io]
+    let r = avrobinary.decode(hex(max_long() + "00"), 0, avroschema.primitive(AvroString), avrobinary.default_limits())
+    test.assert(refused(r))
+
+@test
+fn test_the_most_negative_block_count_is_refused() [io]
+    // A block count of the smallest Int, a byte size of zero, and nothing after.
+    let s = schema("{\"type\":\"array\",\"items\":\"int\"}")
+    test.assert(refused(avrobinary.decode(hex(min_long() + "00"), 0, s, avrobinary.default_limits())))
+    test.assert(refused(avrobinary.decode(hex(min_long() + "00"), 0, s, avrobinary.no_limits())))
+
+@test
+fn test_blocks_of_null_items_stay_within_the_item_limit_in_total() [io]
+    // Two blocks of 10 items each of a type that takes no bytes, under a limit of 15.
+    let s = schema("{\"type\":\"array\",\"items\":\"null\"}")
+    let limits = AvroLimits { max_length: 1000, max_items: 15, max_depth: 64 }
+    test.assert(refused(avrobinary.decode(hex("14" + "14" + "00"), 0, s, limits)))
+    match avrobinary.decode(hex("14" + "00"), 0, s, limits)
+        Err(e) => test.fail(e.message())
+        Ok(_)  => test.assert_eq(1, 1)
+
+@test
+fn test_a_fixed_larger_than_the_data_is_refused_when_no_limit_is_set() [io]
+    let s = schema("{\"type\":\"fixed\",\"name\":\"F\",\"size\":9223372036854775807}")
+    test.assert(refused(avrobinary.decode(hex("0102030405"), 1, s, avrobinary.no_limits())))
+
+@test
+fn test_a_schema_nested_a_hundred_thousand_levels_is_refused() [io]
+    let n = 100000
+    let t = str.repeat("{\"type\":\"array\",\"items\":", n) + "\"int\"" + str.repeat("}", n)
+    match avroschema.parse(t)
+        Ok(_)  => test.fail("a schema nested without end was accepted")
+        Err(_) => test.assert_eq(1, 1)
+
+@test
+fn test_a_schema_with_brackets_in_strings_still_parses() [io]
+    let t = "{\"type\":\"record\",\"name\":\"R\",\"doc\":\"" + str.repeat("[", 1000) + "\",\"fields\":[]}"
+    match avroschema.parse(t)
+        Ok(_)  => test.assert_eq(1, 1)
+        Err(e) => test.fail(e.message())
+
+@test
+fn test_a_container_block_with_a_byte_size_of_int_max_is_refused() [io]
+    // Header: magic, an empty metadata map would lack a schema, so build a real one.
+    let s = schema("\"null\"")
+    let sync = hex("000102030405060708090a0b0c0d0e0f")
+    match avrofile.writer(s, avrocodec.null_codec(), sync)
+        Err(e) => test.fail(e.message())
+        Ok(w)  =>
+            match avrofile.header_bytes(w, [], [])
+                Err(e)   => test.fail(e.message())
+                Ok(head) =>
+                    // One record count of 1 (0x02), then a size of Int max (zigzag varint).
+                    let file = head + hex("02" + max_long() + "00")
+                    match avrofile.reader(file, avrocodec.only_null())
+                        Err(e) => test.fail(e.message())
+                        Ok(r)  =>
+                            match avrofile.next_block(r, file)
+                                Ok(_)  => test.fail("a block of 2^63 bytes was accepted")
+                                Err(_) => test.assert_eq(1, 1)
+
+@test
+fn test_resolved_blocks_of_null_items_stay_within_the_item_limit_in_total() [io]
+    let s = schema("{\"type\":\"array\",\"items\":\"null\"}")
+    let limits = AvroLimits { max_length: 1000, max_items: 15, max_depth: 64 }
+    match avroresolve.resolve(s, s)
+        Err(e) => test.fail(e.message())
+        Ok(p)  =>
+            match avroresolve.decode(hex("1414" + "00"), 0, p, limits)
+                Ok(_)  => test.fail("20 items were accepted under a limit of 15")
+                Err(_) => test.assert_eq(1, 1)
+            match avroresolve.decode(hex("14" + "00"), 0, p, limits)
+                Err(e) => test.fail(e.message())
+                Ok(_)  => test.assert_eq(1, 1)

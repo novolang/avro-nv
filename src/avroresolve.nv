@@ -600,6 +600,7 @@ fn run_blocks(w: Walk, p: AvroResolution, stack: [AvroResolution], at: Int, dept
               is_map: Bool) -> Dec
     var keys: [Str] = []
     var items: [AvroValue] = []
+    var total = 0
     var i = at
     loop
         let h = avrobinary.read_block_header(w.src, avrobinary.cursor(i))
@@ -610,6 +611,10 @@ fn run_blocks(w: Walk, p: AvroResolution, stack: [AvroResolution], at: Int, dept
             break
         if w.limits.max_items >= 0 and h.count > w.limits.max_items
             return avrobinary.stop(AvroLengthLimitReached(h.count, w.limits.max_items), path, i)
+        if w.limits.max_items >= 0 and total > w.limits.max_items - h.count
+            return avrobinary.stop(AvroLengthLimitReached(total + h.count, w.limits.max_items), path, i)
+        if w.limits.max_items >= 0
+            total += h.count
         for _ in 0..h.count
             let here = "${path}[${list.len(items)}]"
             if is_map
@@ -651,7 +656,7 @@ fn run_blocks(w: Walk, p: AvroResolution, stack: [AvroResolution], at: Int, dept
 // ```
 pub fn describe(r: AvroResolution) -> Str []
     var lines: [Str] = []
-    say(r, label(r.reader), lines)
+    say(r, label(r.reader), var lines)
     if list.len(lines) == 0
         return "The reader reads the writer's data unchanged."
     str.join(lines, " ")
@@ -669,12 +674,12 @@ fn say(p: AvroResolution, path: Str, var lines: [Str])
             if is_kind(r.kind, AvroUnion) and p.branch_map[i] != i
                 list.push(lines,
                     "The writer's branch ${i} of the union at `${path}` is read as the reader's branch ${p.branch_map[i]}.")
-            say(p.nested[i], path, lines)
+            say(p.nested[i], path, var lines)
         return
     if is_kind(r.kind, AvroUnion)
         list.push(lines,
             "At `${path}` the writer's ${avroschema.type_name(w.kind)} is read as branch ${p.branch_map[0]} of the reader's union.")
-        say(p.nested[0], path, lines)
+        say(p.nested[0], path, var lines)
         return
     if not is_kind(w.kind, r.kind)
         list.push(lines,
@@ -696,7 +701,7 @@ fn say(p: AvroResolution, path: Str, var lines: [Str])
                         let rf = r.fields[s.reader_index]
                         if wf.name != rf.name
                             list.push(lines, "Field `${path}.${wf.name}` is read into field `${rf.name}`.")
-                        say(p.nested[n], path + "." + rf.name, lines)
+                        say(p.nested[n], path + "." + rf.name, var lines)
                         n += 1
         AvroEnum   =>
             for i in 0..list.len(w.symbols)
@@ -706,4 +711,4 @@ fn say(p: AvroResolution, path: Str, var lines: [Str])
                         "Symbol `${w.symbols[i]}` of `${path}` is not in the reader's enum, and reads as `${to}`.")
         _          =>
             for q in p.nested
-                say(q, path + "[]", lines)
+                say(q, path + "[]", var lines)

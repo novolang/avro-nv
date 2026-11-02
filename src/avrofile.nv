@@ -341,7 +341,8 @@ pub fn next_block(r: AvroReader, src: Bytes) -> Result<AvroBlockHeader, AvroFaul
     if count.value < 0 or size.value < 0
         return Err(avroerror.fault(AvroNegativeLength(math.min(count.value, size.value)), at))
     let data_at = size.cursor.at
-    if data_at + size.value + AVRO_SYNC_BYTES > bytes.len(src)
+    let room = bytes.len(src) - data_at - AVRO_SYNC_BYTES
+    if room < 0 or size.value > room
         return Err(avroerror.fault(AvroTruncated, at))
     Ok(block(count.value, size.value, data_at))
 
@@ -683,7 +684,7 @@ pub fn append(w: AvroWriter, v: AvroValue) -> Result<AvroAppended, AvroFault> []
 // The bytes of one `long`.
 fn long_of(n: Int) -> Bytes
     var b = bytes.zeros(avrobinary.long_bytes(n))
-    avrobinary.put_long(n, b, 0)
+    avrobinary.put_long(n, var b, 0)
     b
 
 // One block of records: count, size, compressed records, sync marker.

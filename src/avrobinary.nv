@@ -268,7 +268,7 @@ pub fn write_long(n: Int, var dst: Bytes, at: Int) -> Result<Int, AvroFault> []
     if at < 0 or room < need
         return Err(avroerror.fault(AvroBufferTooSmall(need, math.max(room, 0)),
                                    avroerror.at_offset(-1, at)))
-    put_long(n, dst, at)
+    put_long(n, var dst, at)
     Ok(need)
 
 // Write a `long` that is known to fit, answering the offset after it.
@@ -321,7 +321,13 @@ pub fn read_block_header(src: Bytes, c: AvroCursor) -> AvroBlockCount []
     if r.value >= 0
         return AvroBlockCount { count: r.value, byte_size: -1, cursor: r.cursor }
     let size = read_long(src, r.cursor)
-    AvroBlockCount { count: 0 - r.value, byte_size: size.value, cursor: size.cursor }
+    // The most negative count has no positive counterpart; it is taken as the largest, which the
+    // item limit or the end of the data stops.
+    let count = if r.value == -9223372036854775807 - 1
+        9223372036854775807
+    else
+        0 - r.value
+    AvroBlockCount { count: count, byte_size: size.value, cursor: size.cursor }
 
 // The result of one step of a decode or a skip: the value, where the
 // input continues, and the fault that stopped it, if one did.
@@ -349,6 +355,10 @@ fn from_cursor(c: AvroCursor, path: Str) -> Dec
 // Whether a count is above a bound, where `-1` is no bound.
 fn over(n: Int, bound: Int) -> Bool
     bound >= 0 and n > bound
+
+// Whether `total` items already read and `count` more pass `bound`; `count` is within `bound`.
+fn over_total(total: Int, count: Int, bound: Int) -> Bool
+    bound >= 0 and total > bound - count
 
 // The context of one decode: the named types references are looked up
 // in, the input, the bounds, and whether values are built or only
@@ -389,7 +399,7 @@ fn walk(w: Walk, s0: AvroSchema, at: Int, depth: Int, path: Str) -> Dec
         AvroFixed   =>
             if over(s.fixed_size, w.limits.max_length)
                 return stop(AvroLengthLimitReached(s.fixed_size, w.limits.max_length), path, at)
-            if at + s.fixed_size > n
+            if s.fixed_size > n - at
                 return stop(AvroTruncated, path, at)
             if not w.build
                 return got(AvroNullValue, at + s.fixed_size)
@@ -447,7 +457,7 @@ fn walk_bytes(w: Walk, at: Int, path: Str, kind: AvroType) -> Dec
         return stop(AvroNegativeLength(len), path, at)
     if over(len, w.limits.max_length)
         return stop(AvroLengthLimitReached(len, w.limits.max_length), path, at)
-    if from + len > bytes.len(w.src)
+    if len > bytes.len(w.src) - from
         return stop(AvroTruncated, path, from)
     if not w.build
         return got(AvroNullValue, from + len)
@@ -460,6 +470,7 @@ fn walk_bytes(w: Walk, at: Int, path: Str, kind: AvroType) -> Dec
 fn walk_blocks(w: Walk, s: AvroSchema, at: Int, depth: Int, path: Str, is_map: Bool) -> Dec
     var keys: [Str] = []
     var items: [AvroValue] = []
+    var total = 0
     var i = at
     loop
         let h = read_block_header(w.src, cursor(i))
@@ -470,6 +481,10 @@ fn walk_blocks(w: Walk, s: AvroSchema, at: Int, depth: Int, path: Str, is_map: B
             break
         if over(h.count, w.limits.max_items)
             return stop(AvroLengthLimitReached(h.count, w.limits.max_items), path, i)
+        if over_total(total, h.count, w.limits.max_items)
+            return stop(AvroLengthLimitReached(total + h.count, w.limits.max_items), path, i)
+        if w.limits.max_items >= 0
+            total += h.count
         if h.byte_size < -1
             return stop(AvroNegativeLength(h.byte_size), path, i)
         i = h.cursor.at
@@ -618,7 +633,7 @@ fn f32_from_bits(b: Int) -> Float
 pub fn encode(v: AvroValue, s: AvroSchema) -> Result<Bytes, AvroFault> []
     let n = encoded_bytes(v, s)!
     var out = bytes.zeros(n)
-    put(avroschema.defs_of(s), v, s, out, 0)
+    put(avroschema.defs_of(s), v, s, var out, 0)
     Ok(out)
 
 // Encode one datum into a caller's buffer at `at`, answering how many
@@ -650,7 +665,7 @@ pub fn encode_into(v: AvroValue, s: AvroSchema, var dst: Bytes,
     if at < 0 or room < n
         return Err(avroerror.fault(AvroBufferTooSmall(n, math.max(room, 0)),
                                    avroerror.at_offset(-1, at)))
-    put(avroschema.defs_of(s), v, s, dst, at)
+    put(avroschema.defs_of(s), v, s, var dst, at)
     Ok(n)
 
 // How many bytes a datum will encode to.
@@ -712,7 +727,7 @@ fn size_of(defs: [AvroSchema], v: AvroValue, s0: AvroSchema) -> Int
 
 // Write a string's bytes at `at`, answering the offset after them.
 fn put_str(t: Str, var dst: Bytes, at: Int) -> Int
-    let i = put_long(str.len(t), dst, at)
+    let i = put_long(str.len(t), var dst, at)
     bytes.copy_into(dst, i, bytes.from_str(t), 0, str.len(t))
     i + str.len(t)
 
@@ -725,8 +740,8 @@ fn put(defs: [AvroSchema], v: AvroValue, s0: AvroSchema, var dst: Bytes, at: Int
         AvroBoolValue(b)           =>
             bytes.set_u8(dst, at, (if b then 1 else 0))
             at + 1
-        AvroIntValue(n)            => put_long(n, dst, at)
-        AvroLongValue(n)           => put_long(n, dst, at)
+        AvroIntValue(n)            => put_long(n, var dst, at)
+        AvroLongValue(n)           => put_long(n, var dst, at)
         AvroFloatValue(x)          =>
             bytes.set_u32_le(dst, at, f32_bits(x))
             at + 4
@@ -734,32 +749,32 @@ fn put(defs: [AvroSchema], v: AvroValue, s0: AvroSchema, var dst: Bytes, at: Int
             bytes.set_u64_le(dst, at, float.to_bits(x))
             at + 8
         AvroBytesValue(b)          =>
-            let i = put_long(bytes.len(b), dst, at)
+            let i = put_long(bytes.len(b), var dst, at)
             bytes.copy_into(dst, i, b, 0, bytes.len(b))
             i + bytes.len(b)
-        AvroStrValue(t)            => put_str(t, dst, at)
+        AvroStrValue(t)            => put_str(t, var dst, at)
         AvroFixedValue(b)          =>
             bytes.copy_into(dst, at, b, 0, bytes.len(b))
             at + bytes.len(b)
-        AvroEnumValue(i)           => put_long(i, dst, at)
-        AvroUnionValue(b, inner)   => put(defs, inner[0], s.branches[b], dst, put_long(b, dst, at))
+        AvroEnumValue(i)           => put_long(i, var dst, at)
+        AvroUnionValue(b, inner)   => put(defs, inner[0], s.branches[b], var dst, put_long(b, var dst, at))
         AvroRecordValue(fields)    =>
             var i = at
             for k in 0..list.len(fields)
-                i = put(defs, fields[k], s.fields[k].schema, dst, i)
+                i = put(defs, fields[k], s.fields[k].schema, var dst, i)
             i
         AvroArrayValue(items)      =>
             var i = at
             if list.len(items) > 0
-                i = put_long(list.len(items), dst, i)
+                i = put_long(list.len(items), var dst, i)
             for item in items
-                i = put(defs, item, s.element[0], dst, i)
-            put_long(0, dst, i)
+                i = put(defs, item, s.element[0], var dst, i)
+            put_long(0, var dst, i)
         AvroMapValue(keys, values) =>
             var i = at
             if list.len(keys) > 0
-                i = put_long(list.len(keys), dst, i)
+                i = put_long(list.len(keys), var dst, i)
             for k in 0..list.len(keys)
-                i = put_str(keys[k], dst, i)
-                i = put(defs, values[k], s.element[0], dst, i)
-            put_long(0, dst, i)
+                i = put_str(keys[k], var dst, i)
+                i = put(defs, values[k], s.element[0], var dst, i)
+            put_long(0, var dst, i)
