@@ -389,7 +389,7 @@ fn walk(w: Walk, s0: AvroSchema, at: Int, depth: Int, path: Str) -> Dec
         AvroFloat   =>
             if at + 4 > n
                 return stop(AvroTruncated, path, at)
-            got(AvroFloatValue(f32_from_bits(bytes.u32_le_at(w.src, at) ?? 0)), at + 4)
+            got(AvroFloatValue(float.from_bits32(bytes.u32_le_at(w.src, at) ?? 0)), at + 4)
         AvroDouble  =>
             if at + 8 > n
                 return stop(AvroTruncated, path, at)
@@ -580,37 +580,6 @@ fn decode_at(defs: [AvroSchema], src: Bytes, off: Int, s: AvroSchema, limits: Av
     let w = Walk { defs: defs, src: src, limits: limits, build: true }
     walk(w, s, off, 0, s.full_name)
 
-// The 32-bit IEEE 754 pattern of a float, rounded to nearest-even.
-fn f32_bits(x: Float) -> Int
-    let r: fp32 = x
-    let wide: Float = r
-    let d = float.to_bits(wide)
-    let sign = bits.shr(d, 63) << 31
-    let e = bits.shr(d, 52) & 0x7FF
-    let m = d & 0xFFFFFFFFFFFFF
-    if e == 0x7FF
-        // Widened from 32 bits, a NaN keeps its payload in the top 23
-        // bits of the mantissa, so the shift keeps it non-zero.
-        return sign | 0x7F800000 | bits.shr(m, 29)
-    if e == 0
-        return sign
-    let e32 = e - 1023 + 127
-    if e32 >= 1
-        return sign | (e32 << 23) | bits.shr(m, 29)
-    sign | bits.shr(m | (1 << 52), 29 + 1 - e32)
-
-// The float a 32-bit IEEE 754 pattern holds.
-fn f32_from_bits(b: Int) -> Float
-    let sign = bits.shr(b, 31) & 1
-    let e = bits.shr(b, 23) & 0xFF
-    let m = b & 0x7FFFFF
-    if e == 0xFF
-        return float.from_bits((sign << 63) | (0x7FF << 52) | (m << 29))
-    if e == 0
-        let x = m as Float * 1.401298464324817e-45
-        return float.from_bits(float.to_bits(x) | (sign << 63))
-    float.from_bits((sign << 63) | ((e - 127 + 1023) << 52) | (m << 29))
-
 // Encode one datum of a schema, allocating the output.
 //
 // `AvroBadSchemaShape` when the value does not fit the schema; see
@@ -743,7 +712,7 @@ fn put(defs: [AvroSchema], v: AvroValue, s0: AvroSchema, var dst: Bytes, at: Int
         AvroIntValue(n)            => put_long(n, var dst, at)
         AvroLongValue(n)           => put_long(n, var dst, at)
         AvroFloatValue(x)          =>
-            bytes.set_u32_le(dst, at, f32_bits(x))
+            bytes.set_u32_le(dst, at, float.to_bits32(x))
             at + 4
         AvroDoubleValue(x)         =>
             bytes.set_u64_le(dst, at, float.to_bits(x))

@@ -888,7 +888,7 @@ fn quote_all(xs: [Str]) -> Str
 // ```
 pub fn to_json(s: AvroSchema) -> Str []
     var seen: [Str] = []
-    json_of(s, seen)
+    json_of(s, var seen)
 
 // `to_json`, with the named types already written.
 fn json_of(s: AvroSchema, var seen: [Str]) -> Str
@@ -914,12 +914,12 @@ fn json_of(s: AvroSchema, var seen: [Str]) -> Str
             if s.enum_default != ""
                 list.push(parts, "\"default\":${quote(s.enum_default)}")
         AvroFixed  => list.push(parts, "\"size\":${s.fixed_size}")
-        AvroArray  => list.push(parts, "\"items\":${json_of(s.element[0], seen)}")
-        AvroMap    => list.push(parts, "\"values\":${json_of(s.element[0], seen)}")
+        AvroArray  => list.push(parts, "\"items\":${json_of(s.element[0], var seen)}")
+        AvroMap    => list.push(parts, "\"values\":${json_of(s.element[0], var seen)}")
         AvroUnion  =>
             var branches: [Str] = []
             for b in s.branches
-                list.push(branches, json_of(b, seen))
+                list.push(branches, json_of(b, var seen))
             return "[" + str.join(branches, ",") + "]"
         _          =>
             if s.logical == ""
@@ -933,7 +933,7 @@ fn json_of(s: AvroSchema, var seen: [Str]) -> Str
 
 // One field, as `to_json` writes it.
 fn field_json(f: AvroField, var seen: [Str]) -> Str
-    var parts = ["\"name\":${quote(f.name)}", "\"type\":${json_of(f.schema, seen)}"]
+    var parts = ["\"name\":${quote(f.name)}", "\"type\":${json_of(f.schema, var seen)}"]
     if f.has_default
         list.push(parts, "\"default\":${f.default_json}")
     if list.len(f.aliases) > 0

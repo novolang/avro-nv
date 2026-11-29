@@ -1,6 +1,6 @@
 [package]
 name        = "avro-nv"
-version     = "0.1.2"
+version     = "0.1.3"
 description = "Apache Avro 1.11 for novo-lang, with nothing performed: the schema language parsed once into a value with its naming and union rules checked, schema resolution as a plan built before a byte is decoded, the binary encoding both ways with bounds the caller sets, the object container file with its sync marker and skippable blocks, and single-object encoding with the CRC-64-AVRO Rabin fingerprint.  Compression codecs are values a caller hands in, named functions rather than dependencies, because `avro.codec` is an open set."
 license     = "Apache-2.0"
 
@@ -29,7 +29,7 @@ maintainers = ["novo-lang"]
 # 0.16.0 is the toolchain this release was built and tested with: its
 # `std.json` keeps a string that holds a zero byte, which the
 # differential datums need.
-novo        = ">= 0.23.0"
+novo        = ">= 0.26.3"
 
 # A library: no `main`, so `novo pkg build` type-checks and
 # effect-checks every module under `src/` and writes no binary.

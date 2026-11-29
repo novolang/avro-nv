@@ -5,6 +5,14 @@ All notable changes to avro-nv are recorded here. The format is
 package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the pre-1.0 rule that a breaking change bumps the MINOR number.
 
+## 0.1.3 — 2026-11-29
+
+### Changed
+
+- A `float` is read and written with `float.from_bits32` and `float.to_bits32`.  The private `f32_bits` and `f32_from_bits` are gone, 31 lines.  A not-a-number keeps its payload and a subnormal is exact, as IEEE 754 gives them.  No signature of the package changed.
+- The five calls of `json_of` in `avroschema` write the `var` marker on the argument that the callee writes, which the toolchain asks for (E2050); the build prints no warning.
+- The toolchain floor is 0.26.3, the release that has these calls.
+
 ## 0.1.2 — 2026-11-03
 
 ### Fixed
