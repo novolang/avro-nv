@@ -1,0 +1,69 @@
+// avrocodec_crc_tests.nv — the CRC-32C that the `snappy` framing appends,
+// against its published check values, at an offset, and in the
+// refusal of a trailer that does not match.
+
+use std.test
+use std.bytes
+use avrocodec
+use avroerror
+
+// A "snappy" codec whose compression is a copy, so the trailer is the
+// only thing the framing adds.
+fn copy_size(src: Bytes, at: Int, len: Int) -> Int
+    len
+
+fn copy_run(src: Bytes, at: Int, len: Int) -> Bytes
+    bytes.slice(src, at, at + len)
+
+fn snappy() -> AvroCodec
+    match avrocodec.codec("snappy", copy_size, copy_run, copy_run)
+        Ok(c)  => c
+        Err(_) => avrocodec.null_codec()
+
+// The four trailer bytes of a compressed block, as a number.
+fn trailer_of(src: Bytes, at: Int, len: Int) -> Int
+    match avrocodec.compress(snappy(), src, at, len)
+        Ok(b)  => bytes.u32_be_at(b, len) ?? -1
+        Err(_) => -1
+
+@test
+fn test_the_trailer_is_the_published_crc32c() [io]
+    test.case("the nine digits are 0xE3069283")
+    test.assert_eq(trailer_of(bytes.from_str("123456789"), 0, 9), 0xE3069283)
+
+    test.case("thirty-two zero bytes are 0x8A9136AA (RFC 3720 B.4)")
+    test.assert_eq(trailer_of(bytes.zeros(32), 0, 32), 0x8A9136AA)
+
+    test.case("thirty-two bytes of 0xFF are 0x62A8AB43 (RFC 3720 B.4)")
+    let ones = bytes.from_hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff") ?? bytes.zeros(0)
+    test.assert_eq(trailer_of(ones, 0, 32), 0x62A8AB43)
+
+    test.case("no bytes are 0")
+    test.assert_eq(trailer_of(bytes.zeros(0), 0, 0), 0)
+
+    test.case("the sum covers the bytes from `at` for `len` and no others")
+    test.assert_eq(trailer_of(bytes.from_str("xx123456789yy"), 2, 9), 0xE3069283)
+
+@test
+fn test_a_trailer_that_does_not_match_is_refused() [io]
+    let Ok(framed) = avrocodec.compress(snappy(), bytes.from_str("123456789"), 0, 9) else
+        return test.fail("a snappy codec that can write compresses")
+
+    test.case("the block as compressed is read back")
+    match avrocodec.decompress(snappy(), framed, 0, 13, -1)
+        Ok(b)  => test.assert_eq(bytes.len(b), 9)
+        Err(e) => test.fail(e.message())
+
+    test.case("one changed bit of the trailer is a checksum mismatch")
+    var damaged = bytes.clone(framed)
+    bytes.set_u8(damaged, 12, (bytes.byte_at(framed, 12) ?? 0) ^ 1)
+    match avrocodec.decompress(snappy(), damaged, 0, 13, -1)
+        Ok(_)  => test.fail("the trailer was changed")
+        Err(f) => test.assert_eq_str(avroerror.kind_name(f.kind), "checksum-mismatch")
+
+    test.case("one changed bit of the data is a checksum mismatch")
+    var other = bytes.clone(framed)
+    bytes.set_u8(other, 0, (bytes.byte_at(framed, 0) ?? 0) ^ 0x80)
+    match avrocodec.decompress(snappy(), other, 0, 13, -1)
+        Ok(_)  => test.fail("the data was changed")
+        Err(f) => test.assert_eq_str(avroerror.kind_name(f.kind), "checksum-mismatch")

@@ -28,6 +28,7 @@
 
 use std.bytes
 use avroerror
+use crcbits
 
 // The codec name for no compression: `"null"`.
 //
@@ -265,17 +266,12 @@ pub fn is_known_name(name: Str) -> Bool []
                    name)
 
 // The CRC-32C (Castagnoli) of `len` bytes at `at`, as RFC 3720
-// section B.4 defines it.
+// section B.4 defines it: the fold of crc-nv.
 fn crc32c(data: Bytes, at: Int, len: Int) -> Int
-    var crc = 0xFFFFFFFF
+    var crc = crcbits.crc32c_start()
     for i in at..at + len
-        crc = crc ^ (bytes.byte_at(data, i) ?? 0)
-        for _ in 0..8
-            if (crc & 1) == 1
-                crc = bits.shr(crc, 1) ^ 0x82F63B78
-            else
-                crc = bits.shr(crc, 1)
-    crc ^ 0xFFFFFFFF
+        crc = crcbits.crc32c_step(crc, bytes.byte_at(data, i) ?? 0)
+    crcbits.crc32c_finish(crc)
 
 // Decompress a block's payload with a codec, bounded.
 //

@@ -5,6 +5,17 @@ All notable changes to avro-nv are recorded here. The format is
 package follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with the pre-1.0 rule that a breaking change bumps the MINOR number.
 
+## 0.1.4 — 2026-12-02
+
+### Changed
+
+- The CRC-32C of the `snappy` framing is the fold of crc-nv, `crcbits.crc32c_step`.  The ten-line function body that the package carried is gone, and the package depends on crc-nv `^0.2.0`.  No signature or answer changed.
+- `tests/coverage.sh` counts the files under this package's `src/` only, so the modules of a dependency no longer enter the percentage.
+
+### Added
+
+- `tests/avrocodec_crc_tests.nv` asserts the trailer of a compressed block against the CRC-32C check values (`E3069283` for `123456789`, `8A9136AA` for 32 zero bytes, `62A8AB43` for 32 bytes of `FF`), at an offset, and the refusal of a trailer or a data byte that was changed.
+
 ## 0.1.3 — 2026-11-29
 
 ### Changed

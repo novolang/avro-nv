@@ -29,10 +29,11 @@ for suite in "$PKG"/tests/*_tests.nv; do
   fi
 done
 
-python3 - "$WORK" <<'PY'
+python3 - "$WORK" "$PKG" <<'PY'
 import collections, glob, os, sys
 
 work = sys.argv[1]
+pkg = os.path.realpath(sys.argv[2])
 cov = collections.defaultdict(dict)
 for path in glob.glob(os.path.join(work, '*.lcov.info')):
     current = None
@@ -48,7 +49,7 @@ for path in glob.glob(os.path.join(work, '*.lcov.info')):
 total = covered = 0
 print('')
 for path in sorted(cov):
-    if os.sep + 'src' + os.sep not in path:
+    if not os.path.realpath(path).startswith(os.path.join(pkg, 'src') + os.sep):
         continue
     lines = cov[path]
     hit = sum(1 for v in lines.values() if v > 0)

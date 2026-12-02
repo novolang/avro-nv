@@ -275,7 +275,9 @@ byte value from 0 to 255, zero included, so the JSON encoding is checked with
 The specification's own check values are asserted in
 `tests/avroresolve_tests.nv`: `0x63DD24E7CC258F8A` for `"null"` and
 `0x8F014872634503C7` for `"string"`. The CRC-32C of Avro's `snappy` framing is
-checked against the RFC 3720 check value `E3069283` for `123456789`.
+folded by [crc-nv](https://novo-lang.org/packages/crc-nv) and is asserted in
+`tests/avrocodec_crc_tests.nv` against the check value `E3069283` for `123456789`
+and the two 32-byte values of RFC 3720 appendix B.4.
 
 ## Licence
 
